@@ -1,0 +1,62 @@
+version: 2
+updates:
+  # Dependencias y plugins de Maven (pom.xml).
+  - package-ecosystem: "maven"
+    directory: "/"
+    schedule:
+      interval: "daily"
+      time: "07:00"
+      timezone: "America/Guatemala"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "java"
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      # Un solo PR para minor/patch; los mayores llegan en PRs separados para revision.
+      maven-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Imagenes base del Dockerfile.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "daily"
+      time: "07:00"
+      timezone: "America/Guatemala"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "docker"
+    commit-message:
+      prefix: "chore(docker)"
+    ignore:
+      # Cambiar la version mayor de Java o Maven debe ser una decision explicita.
+      # Ojo: Dependabot puede proponer otro JDK como update "minor" (ej. maven 3.9 -> 3.10.0-eclipse-temurin-27);
+      # el check "Docker images use the project Java version" de java-maven-ci.yml lo bloquea.
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "maven"
+        update-types: ["version-update:semver-major"]
+
+  # Actions de los workflows en .github/workflows.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "daily"
+      time: "07:00"
+      timezone: "America/Guatemala"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "github-actions"
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
