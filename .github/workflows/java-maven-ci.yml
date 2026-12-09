@@ -1,0 +1,118 @@
+name: CI Java + Maven (reusable)
+
+# Compila y ejecuta los tests de un proyecto Java + Maven y valida su Dockerfile.
+# Pensado para usarse como check obligatorio en main. Ver la seccion "CI Java + Maven" del README.
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: "Version de Java. Vacio (por defecto) = se lee de <java.version> en pom.xml"
+        type: string
+        default: ""
+      maven-goals:
+        description: "Goals de Maven a ejecutar"
+        type: string
+        default: "verify"
+      docker-build:
+        description: "Construye la imagen Docker (sin publicarla) si el repo tiene Dockerfile"
+        type: boolean
+        default: true
+      docker-java-check:
+        description: "Falla si una imagen eclipse-temurin del Dockerfile usa otra version de Java que el proyecto"
+        type: boolean
+        default: true
+      dockerfile:
+        description: "Ruta del Dockerfile. Vacio (por defecto) = Dockerfile o dockerfile en la raiz"
+        type: string
+        default: ""
+    secrets:
+      # Obligatorio solo para los proyectos cuyo pom resuelve dependencias desde GitHub Packages.
+      # Mismo uso que en sonar-java-maven.yml: PAT clasico con read:packages.
+      GH_PACKAGES_TOKEN:
+        required: false
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve Java version
+        id: java
+        env:
+          INPUT_JAVA_VERSION: ${{ inputs.java-version }}
+        run: |
+          version="$INPUT_JAVA_VERSION"
+          if [ -z "$version" ]; then
+            version=$(sed -n 's:.*<java.version>[[:space:]]*\([0-9][0-9]*\)[[:space:]]*</java.version>.*:\1:p' pom.xml | head -1)
+          fi
+          if [ -z "$version" ]; then
+            echo "::error file=pom.xml::No se encontro <java.version> en pom.xml. Agregalo o pasa el input java-version."
+            exit 1
+          fi
+          echo "Java $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ steps.java.outputs.version }}
+          distribution: temurin
+          cache: maven
+          # Igual que sonar-java-maven.yml: servidor 'github' para los pom que leen de GitHub Packages.
+          # Para un proyecto que no usa GitHub Packages esto no cambia nada.
+          server-id: github
+          server-username: MAVEN_USUARIO
+          server-password: MAVEN_TOKEN
+
+      - name: Build and test
+        env:
+          MAVEN_USUARIO: ${{ github.repository_owner }}
+          MAVEN_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+          MAVEN_GOALS: ${{ inputs.maven-goals }}
+        run: |
+          if [ -x ./mvnw ]; then mvn_cmd=./mvnw; else mvn_cmd=mvn; fi
+          $mvn_cmd -B $MAVEN_GOALS
+
+      - name: Locate Dockerfile
+        id: dockerfile
+        env:
+          INPUT_DOCKERFILE: ${{ inputs.dockerfile }}
+        run: |
+          path="$INPUT_DOCKERFILE"
+          if [ -z "$path" ]; then
+            for candidate in Dockerfile dockerfile; do
+              if [ -f "$candidate" ]; then path="$candidate"; break; fi
+            done
+          fi
+          if [ -n "$path" ] && [ ! -f "$path" ]; then
+            echo "::error::No existe el Dockerfile indicado: $path"
+            exit 1
+          fi
+          echo "Dockerfile: ${path:-(ninguno)}"
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+
+      # Dependabot puede proponer como update "minor" un tag con otro JDK
+      # (ej. maven:3.10.0-eclipse-temurin-27-alpine). Esto lo bloquea.
+      - name: Docker images use the project Java version
+        if: inputs.docker-java-check && steps.dockerfile.outputs.path != ''
+        env:
+          DOCKERFILE: ${{ steps.dockerfile.outputs.path }}
+          JAVA_VERSION: ${{ steps.java.outputs.version }}
+        run: |
+          grep -niE '^[[:space:]]*FROM .*temurin' "$DOCKERFILE" || echo "Sin imagenes eclipse-temurin"
+          wrong=$(grep -iE '^[[:space:]]*FROM .*temurin' "$DOCKERFILE" | grep -viE "temurin(-|:)${JAVA_VERSION}([-.]|[[:space:]]|$)" || true)
+          if [ -n "$wrong" ]; then
+            echo "::error file=$DOCKERFILE::Las imagenes Docker deben usar Java ${JAVA_VERSION} (pom.xml): ${wrong}"
+            exit 1
+          fi
+
+      - name: Build Docker image
+        if: inputs.docker-build && steps.dockerfile.outputs.path != ''
+        env:
+          DOCKERFILE: ${{ steps.dockerfile.outputs.path }}
+        run: docker build -f "$DOCKERFILE" -t ci-image:${{ github.sha }} .

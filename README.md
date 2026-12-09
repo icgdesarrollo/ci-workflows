@@ -19,6 +19,8 @@ Configurar SonarCloud y CI en un proyecto nuevo solía requerir copiar y pegar 3
 | `sonar-python.yml` | SonarCloud para Python | `v1.0.0` |
 | `sonar-go.yml` | SonarCloud para Go | `v1.2.0` |
 | `docker-build-push.yml` | Build y push de imágenes a Docker Hub o GHCR | `v1.0.0` |
+| `java-maven-ci.yml` | CI para Java + Maven: build, tests y validación del Dockerfile | `v2.1.0` |
+| `dependabot-auto-merge.yml` | Auto-merge de PRs de Dependabot minor/patch (cualquier stack) | `v2.1.0` |
 
 ## ¿Qué versión referenciar?
 
@@ -450,6 +452,73 @@ go test ./... -coverprofile=coverage.out -json > test-report.json
 ```
 
 Confirma que existen `coverage.out` y `test-report.json`. En el log del job, el paso **SonarCloud Scan** debe mostrar `Sensor Go Cover sensor for Go coverage` sin advertencias de archivos no encontrados.
+
+---
+
+## CI Java + Maven y Dependabot
+
+Configuración estándar para que `main` solo reciba código que compila y pasa los tests, y para que Dependabot mantenga las dependencias al día solo. Las plantillas están en [`templates/java-maven/`](templates/java-maven/).
+
+### 1. Copia los dos archivos al repo
+
+| Plantilla | Destino en tu repo |
+|---|---|
+| [`templates/java-maven/ci.yml`](templates/java-maven/ci.yml) | `.github/workflows/ci.yml` |
+| [`templates/java-maven/dependabot.yml`](templates/java-maven/dependabot.yml) | `.github/dependabot.yml` |
+
+`java-maven-ci.yml` hace, en un job llamado `build`:
+
+1. Lee la versión de Java de `<java.version>` en `pom.xml` (o del input `java-version`).
+2. Ejecuta `./mvnw -B verify` (o `mvn` si el repo no tiene wrapper).
+3. Si hay `Dockerfile` (o `dockerfile`), falla cuando una imagen `eclipse-temurin` usa otra versión de Java que el proyecto. Dependabot a veces propone otro JDK como update "minor" (ej. `maven:3.9-eclipse-temurin-25-alpine` → `3.10.0-eclipse-temurin-27-alpine`).
+4. Construye la imagen Docker, sin publicarla.
+
+`dependabot-auto-merge.yml` activa el auto-merge (squash) en los PRs de Dependabot minor y patch, después de que `build` pasa. Los updates mayores quedan abiertos para revisión manual.
+
+### 2. Ajustes del repo en GitHub
+
+Una sola vez por repo, después de hacer merge del PR que agrega `ci.yml`:
+
+```bash
+REPO=icgdesarrollo/mi-repo
+
+# Permitir auto-merge
+gh api -X PATCH repos/$REPO -F allow_auto_merge=true
+
+# Exigir el check "build / build" en main
+gh api -X POST repos/$REPO/rulesets --input - <<'JSON'
+{
+  "name": "main-require-ci",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+  "rules": [{ "type": "required_status_checks", "parameters": {
+    "strict_required_status_checks_policy": false,
+    "required_status_checks": [{ "context": "build / build", "integration_id": 15368 }] } }]
+}
+JSON
+```
+
+> No agregues este check en la regla de la organización: bloquearía los PRs de todos los repos que todavía no tienen `ci.yml`.
+
+### 3. Inputs opcionales de `java-maven-ci.yml`
+
+| Input | Default | Uso |
+|---|---|---|
+| `java-version` | `""` (se lee de `pom.xml`) | Forzar otra versión |
+| `maven-goals` | `verify` | Otros goals de Maven |
+| `docker-build` | `true` | `false` para no construir la imagen |
+| `docker-java-check` | `true` | `false` para no validar la versión de Java del Dockerfile |
+| `dockerfile` | `""` (`Dockerfile` o `dockerfile`) | Otra ruta |
+
+Si el `pom.xml` lee dependencias de GitHub Packages, pasa el secret como en `sonar-java-maven.yml`:
+
+```yaml
+  build:
+    uses: icgdesarrollo/ci-workflows/.github/workflows/java-maven-ci.yml@v2
+    secrets:
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+```
 
 ---
 
