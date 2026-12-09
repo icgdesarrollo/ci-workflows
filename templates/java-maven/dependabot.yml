@@ -34,12 +34,12 @@ updates:
     commit-message:
       prefix: "chore(docker)"
     ignore:
-      # Cambiar la version mayor de Java o Maven debe ser una decision explicita.
-      # Ojo: Dependabot puede proponer otro JDK como update "minor" (ej. maven 3.9 -> 3.10.0-eclipse-temurin-27);
-      # el check "Docker images use the project Java version" de java-maven-ci.yml lo bloquea.
-      - dependency-name: "eclipse-temurin"
-        update-types: ["version-update:semver-major"]
+      # La imagen maven solo se usa en la etapa de build y no se actualiza sola: Dependabot la
+      # propone con otro JDK como update "minor" (3.9-eclipse-temurin-25 -> 3.10.0-eclipse-temurin-27).
+      # Actualizar la version de Maven en el Dockerfile a mano.
       - dependency-name: "maven"
+      # En eclipse-temurin el mayor del tag es la version de Java: cambiarla debe ser explicito.
+      - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
 
   # Actions de los workflows en .github/workflows.
