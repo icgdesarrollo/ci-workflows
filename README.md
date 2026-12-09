@@ -470,7 +470,7 @@ Configuración estándar para que `main` solo reciba código que compila y pasa 
 
 1. Lee la versión de Java de `<java.version>` en `pom.xml` (o del input `java-version`).
 2. Ejecuta `./mvnw -B verify` (o `mvn` si el repo no tiene wrapper).
-3. Si hay `Dockerfile` (o `dockerfile`), falla cuando una imagen `eclipse-temurin` usa otra versión de Java que el proyecto. Dependabot a veces propone otro JDK como update "minor" (ej. `maven:3.9-eclipse-temurin-25-alpine` → `3.10.0-eclipse-temurin-27-alpine`).
+3. Si hay `Dockerfile` (o `dockerfile`), falla cuando una imagen `eclipse-temurin` usa otra versión de Java que el proyecto. Segunda barrera por si un Dockerfile cambia de JDK sin querer. La plantilla de Dependabot ya no actualiza la imagen `maven`, porque la proponía con otro JDK como update "minor" (`maven:3.9-eclipse-temurin-25-alpine` → `3.10.0-eclipse-temurin-27-alpine`).
 4. Construye la imagen Docker, sin publicarla.
 
 `dependabot-auto-merge.yml` activa el auto-merge (squash) en los PRs de Dependabot minor y patch, después de que `build` pasa. Los updates mayores quedan abiertos para revisión manual.
