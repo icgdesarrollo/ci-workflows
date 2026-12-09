@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # Check obligatorio en main: "build / build"
+  build:
+    uses: icgdesarrollo/ci-workflows/.github/workflows/java-maven-ci.yml@v2
+
+  # PRs de Dependabot minor/patch: se unen solos cuando "build" pasa
+  dependabot-auto-merge:
+    needs: build
+    uses: icgdesarrollo/ci-workflows/.github/workflows/dependabot-auto-merge.yml@v2
+    permissions:
+      contents: write
+      pull-requests: write

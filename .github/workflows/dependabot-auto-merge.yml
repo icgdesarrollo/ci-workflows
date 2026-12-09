@@ -1,0 +1,53 @@
+name: Dependabot auto-merge (reusable)
+
+# Activa el auto-merge en los PRs de Dependabot cuyo tipo de update esta permitido
+# (por defecto: minor y patch). GitHub hace el merge cuando se cumplen las reglas de la rama
+# (checks obligatorios, aprobaciones). Los updates mayores quedan abiertos para revision manual.
+# Sirve para cualquier stack. Requiere "Allow auto-merge" activado en el repo.
+#
+# El job que llama debe dar permisos de escritura:
+#   permissions:
+#     contents: write
+#     pull-requests: write
+
+on:
+  workflow_call:
+    inputs:
+      merge-method:
+        description: "squash, merge o rebase"
+        type: string
+        default: "squash"
+      update-types:
+        description: "Tipos de update que se unen solos, separados por coma"
+        type: string
+        default: "version-update:semver-minor,version-update:semver-patch"
+
+jobs:
+  auto-merge:
+    name: auto-merge
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Enable auto-merge
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          ALLOWED: ${{ inputs.update-types }}
+          MERGE_METHOD: ${{ inputs.merge-method }}
+        run: |
+          echo "Update type: ${UPDATE_TYPE:-(desconocido)}"
+          case ",$ALLOWED," in
+            *",$UPDATE_TYPE,"*)
+              if [ -z "$UPDATE_TYPE" ]; then echo "Tipo de update desconocido: no se activa auto-merge"; exit 0; fi
+              gh pr merge --auto "--$MERGE_METHOD" "$PR_URL"
+              echo "Auto-merge activado ($MERGE_METHOD)" ;;
+            *)
+              echo "Update no permitido para auto-merge: queda para revision manual" ;;
+          esac
